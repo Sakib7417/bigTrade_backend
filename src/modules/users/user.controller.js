@@ -86,6 +86,34 @@ export class UserController {
       next(error);
     }
   }
+
+  async listSavedAddresses(req, res, next) {
+    try {
+      const addresses = await userService.listSavedAddresses(req.user.id);
+      res.status(200).json({ success: true, data: { addresses } });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async addSavedAddress(req, res, next) {
+    try {
+      const address = await userService.addSavedAddress(req.user.id, req.body);
+      res.status(201).json({ success: true, message: 'Address saved', data: { address } });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async deleteSavedAddress(req, res, next) {
+    try {
+      await userService.deleteSavedAddress(req.user.id, req.params.id);
+      res.status(200).json({ success: true, message: 'Address removed' });
+    } catch (error) {
+      next(error);
+    }
+  }
 }
+
 
 export const userController = new UserController();

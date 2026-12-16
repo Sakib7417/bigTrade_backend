@@ -77,7 +77,7 @@ export class AuthController {
   async login(req, res, next) {
     try {
       const { identifier, password } = req.body;
-      const result = await authService.login(identifier, password);
+      const result = await authService.login(identifier, password, { userAgent: req.headers['user-agent'] });
 
       res.status(200).json({
         success: true,

@@ -83,6 +83,7 @@ model User {
   status          UserStatus  @default(ACTIVE)
   avatarUrl       String?
   emailVerifiedAt DateTime?
+  antiPhishingCode String?
   createdAt       DateTime    @default(now())
   updatedAt       DateTime    @updatedAt
 
@@ -101,6 +102,7 @@ model User {
   roiEarnings     RoiEarning[]
   customRois      RoiConfiguration[]
   kyc             Kyc?
+  savedWithdrawalAddresses SavedWithdrawalAddress[]
   auditLogs       AuditLog[]  @relation("AdminAuditLogs")
   receivedAuditLogs AuditLog[] @relation("TargetAuditLogs")
 
@@ -537,4 +539,19 @@ model Kyc {
 
   @@index([status])
   @@index([createdAt])
+}
+
+// User-saved withdrawal addresses — whitelist so users don't copy-paste
+// from (possibly poisoned) wallet history each time.
+model SavedWithdrawalAddress {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  label     String
+  address   String
+  network   String
+  createdAt DateTime @default(now())
+
+  @@unique([userId, address])
+  @@index([userId])
 }

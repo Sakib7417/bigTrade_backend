@@ -104,3 +104,30 @@ export async function sendAdminAlertEmail(to, { title, lines }) {
     </div>`;
   return sendEmail({ to, subject: title, html });
 }
+
+// Anti-phishing block — the user's personal code proves the email is genuine.
+// Phishing clones don't know it, so its absence exposes them.
+function antiPhishingBlock(code) {
+  if (!code) return '';
+  return `<div style="margin-top:20px;padding:10px 14px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px">
+    <p style="margin:0;font-size:12px;color:#047857">Your anti-phishing code: <strong style="font-size:14px;letter-spacing:1px">${code}</strong><br>
+    If an email claiming to be from us does not show this exact code, it is fake — do not click its links.</p>
+  </div>`;
+}
+
+// Login alert — emailed on every successful sign-in so users catch unauthorized access.
+export async function sendLoginAlertEmail(email, { name, antiPhishingCode, time, userAgent }) {
+  const html = `
+    <div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;padding:24px;border:1px solid #e5e7eb;border-radius:12px">
+      <h2 style="color:#1255FF;margin:0 0 8px">${config.brevo.senderName}</h2>
+      <p style="color:#374151">Hi${name ? ` ${name}` : ''},</p>
+      <p style="color:#374151">A login to your account just succeeded:</p>
+      <table style="border-collapse:collapse;margin:8px 0">
+        <tr><td style="padding:4px 14px 4px 0;color:#6b7280;font-size:13px">Time</td><td style="color:#111827;font-size:14px;font-weight:600">${time}</td></tr>
+        <tr><td style="padding:4px 14px 4px 0;color:#6b7280;font-size:13px">Device</td><td style="color:#111827;font-size:13px;word-break:break-all">${userAgent || 'Unknown'}</td></tr>
+      </table>
+      <p style="color:#b91c1c;font-size:13px;font-weight:600">If this wasn't you, change your password immediately and contact support.</p>
+      ${antiPhishingBlock(antiPhishingCode)}
+    </div>`;
+  return sendEmail({ to: email, subject: 'New login to your account', html });
+}
