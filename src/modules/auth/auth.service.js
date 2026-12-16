@@ -2,7 +2,7 @@ import bcrypt from 'bcrypt';
 import { prisma } from '../../config/database.js';
 import { generateAccessToken, generateRefreshToken, verifyRefreshToken } from '../../utils/jwt.js';
 import { generateReferralCode } from '../../utils/referral.js';
-import { generateOtp, hashOtp, sendOtpEmail } from '../../utils/email.js';
+import { generateOtp, hashOtp, sendOtpEmail, sendLoginAlertEmail } from '../../utils/email.js';
 import { ConflictError, AuthenticationError, NotFoundError, ValidationError } from '../../middleware/error.middleware.js';
 import config from '../../config/env.js';
 import logger from '../../config/logger.js';
@@ -245,7 +245,7 @@ export class AuthService {
     return { sent: true };
   }
 
-  async login(identifier, password) {
+  async login(identifier, password, meta = {}) {
     // Login is email-only — mobile numbers are not unique across accounts
     const user = await prisma.user.findUnique({
       where: { email: identifier },
@@ -285,6 +285,15 @@ export class AuthService {
 
     // Generate tokens
     const { accessToken, refreshToken } = await this.issueTokens(user.id);
+
+    // Fire-and-forget login alert — includes the user's anti-phishing code so
+    // they can tell genuine alerts from phishing copies.
+    sendLoginAlertEmail(user.email, {
+      name: user.name,
+      antiPhishingCode: user.antiPhishingCode,
+      time: new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST',
+      userAgent: meta?.userAgent,
+    }).catch(() => {});
 
     logger.info(`User logged in: ${user.email}`);
 

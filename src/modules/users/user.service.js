@@ -20,6 +20,7 @@ const SAFE_USER_SELECT = {
   referralCode: true,
   status: true,
   avatarUrl: true,
+  antiPhishingCode: true,
   referredBy: {
     select: { id: true, name: true, email: true, referralCode: true },
   },
@@ -50,7 +51,7 @@ export class UserService {
   }
 
   async updateProfile(userId, data) {
-    const { name, mobile } = data;
+    const { name, mobile, antiPhishingCode } = data;
 
     // Mobile is not unique — same number may exist on multiple accounts
 
@@ -60,6 +61,7 @@ export class UserService {
       data: {
         ...(name && { name }),
         ...(mobile && { mobile }),
+        ...(antiPhishingCode !== undefined && { antiPhishingCode: antiPhishingCode || null }),
       },
       select: SAFE_USER_SELECT,
     });
@@ -162,6 +164,39 @@ export class UserService {
     if (!withdrawalPassword || !(await bcrypt.compare(withdrawalPassword, user.withdrawalPasswordHash))) {
       throw new ValidationError('Incorrect withdrawal password');
     }
+  }
+
+  // ---- Saved withdrawal addresses (whitelist) ----
+  async listSavedAddresses(userId) {
+    return prisma.savedWithdrawalAddress.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async addSavedAddress(userId, { label, address }) {
+    const network = address.startsWith('0x') ? 'BEP20' : 'TRC20';
+    const existing = await prisma.savedWithdrawalAddress.findUnique({
+      where: { userId_address: { userId, address } },
+    });
+    if (existing) {
+      return prisma.savedWithdrawalAddress.update({
+        where: { id: existing.id },
+        data: { label },
+      });
+    }
+    const count = await prisma.savedWithdrawalAddress.count({ where: { userId } });
+    if (count >= 10) throw new ValidationError('Maximum 10 saved addresses allowed');
+    return prisma.savedWithdrawalAddress.create({
+      data: { userId, label: label.slice(0, 40), address, network },
+    });
+  }
+
+  async deleteSavedAddress(userId, id) {
+    const row = await prisma.savedWithdrawalAddress.findUnique({ where: { id } });
+    if (!row || row.userId !== userId) throw new NotFoundError('Saved address not found');
+    await prisma.savedWithdrawalAddress.delete({ where: { id } });
+    return { ok: true };
   }
 }
 

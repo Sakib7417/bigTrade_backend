@@ -3,6 +3,20 @@ import { z } from 'zod';
 export const updateProfileSchema = z.object({
   name: z.string().min(2, 'Name must be at least 2 characters').optional(),
   mobile: z.string().min(10, 'Mobile number must be at least 10 digits').optional(),
+  antiPhishingCode: z
+    .string()
+    .min(4, 'Anti-phishing code must be at least 4 characters')
+    .max(20, 'Anti-phishing code must be at most 20 characters')
+    .regex(/^[A-Za-z0-9 _-]+$/, 'Only letters, numbers, spaces, - and _ allowed')
+    .nullable()
+    .optional(),
+});
+
+export const savedAddressSchema = z.object({
+  label: z.string().min(1, 'Label is required').max(40),
+  address: z
+    .string()
+    .regex(/^(0x[0-9a-fA-F]{40}|T[1-9A-HJ-NP-Za-km-z]{33})$/, 'Invalid BSC (0x…) or Tron (T…) address'),
 });
 
 export const setWithdrawalPasswordSchema = z.object({
