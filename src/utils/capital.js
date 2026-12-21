@@ -1,16 +1,10 @@
 // Capital deduction schedule on principal withdrawal (from the official plan):
-//   before 30 days   → 10%
-//   up to 60 days    → 8%
-//   up to 90 days    → 6%
-//   up to 120 days   → 4%
-//   up to 150 days   → 2%
+//   before 150 days  → 10% flat
 //   after 150 days   → 0%
+// The deduction is taken OUT of the requested amount, not added on top:
+// request $500 early → principal cut $500, penalty $50, payout covers the rest.
 export const CAPITAL_DEDUCTION_BRACKETS = [
-  { maxDays: 30, percent: 10 },
-  { maxDays: 60, percent: 8 },
-  { maxDays: 90, percent: 6 },
-  { maxDays: 120, percent: 4 },
-  { maxDays: 150, percent: 2 },
+  { maxDays: 150, percent: 10 },
 ];
 
 const MS_DAY = 24 * 60 * 60 * 1000;

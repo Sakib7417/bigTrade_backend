@@ -320,7 +320,7 @@ export class WithdrawalService {
     return result;
   }
 
-  // Principal withdrawal: age-based capital deduction (10%→0% over 150 days)
+  // Principal withdrawal: flat 10% capital deduction before 150 days, 0% after
   async createPrincipalWithdrawal(userId, investmentId, destinationAddress, bankDetails, idempotencyKey = null, requestedAmount = null, withdrawalPassword = null) {
     await kycService.requireApproved(userId);
     await userService.assertWithdrawalReady(userId, withdrawalPassword);
@@ -362,8 +362,14 @@ export class WithdrawalService {
         },
       });
 
+      // Principal reserved by open requests = net + fee + penalty. New rows
+      // store amount = cut (penalty inside it); rows created before the flat
+      // 10% model stored amount = gross, so net+fee+penalty covers both.
       const alreadyWithdrawn = existingPrincipalWithdrawals.reduce(
-        (sum, w) => sum.add(toDecimal(w.amount)),
+        (sum, w) => sum
+          .add(toDecimal(w.netAmount))
+          .add(toDecimal(w.fee))
+          .add(toDecimal(w.principalPenalty || 0)),
         toDecimal(0)
       );
 
@@ -372,7 +378,7 @@ export class WithdrawalService {
         throw new ConflictError('Principal already withdrawn or pending withdrawal');
       }
 
-      // Custom amount (post-penalty units) — blank means "withdraw everything".
+      // Requested amount = principal cut — penalty and fee both come out of it.
       const requested = requestedAmount != null ? toDecimal(requestedAmount) : withdrawable;
       if (requested.lte(0)) {
         throw new ConflictError('Enter a valid amount');
@@ -390,15 +396,13 @@ export class WithdrawalService {
 
       const feePercent = toDecimal(await this.getWithdrawalFeePercent());
       const fee = roundMoney(requested.mul(feePercent).div(100));
-      const netAmount = requested.sub(fee);
 
-      // Gross principal this payout will consume (deduction is proportional).
-      // The investment is only adjusted when the withdrawal COMPLETES —
-      // shrinking it here would corrupt eligibility for the remainder.
-      const proportionalPenalty = (isFull
-        ? toDecimal(investment.principal)
-        : roundMoney(requested.mul(100).div(toDecimal(100).sub(eligibility.penaltyPercent)))
-      ).sub(requested);
+      // Deduction comes out of the request itself: request $500 early →
+      // $50 penalty + $25 fee, user gets $425. The investment is only
+      // adjusted when the withdrawal COMPLETES — shrinking it here would
+      // corrupt eligibility for the remainder.
+      const proportionalPenalty = roundMoney(requested.mul(eligibility.penaltyPercent).div(100));
+      const netAmount = requested.sub(fee).sub(proportionalPenalty);
 
       const withdrawal = await tx.withdrawal.create({
         data: {
@@ -493,11 +497,14 @@ export class WithdrawalService {
         // reduced investment.principal at settlement.
         status: { in: ['PENDING', 'APPROVED', 'PROCESSING'] },
       },
-      select: { amount: true },
+      select: { amount: true, netAmount: true, fee: true, principalPenalty: true },
     });
 
     const alreadyWithdrawn = withdrawn.reduce(
-      (sum, w) => sum.add(toDecimal(w.amount)),
+      (sum, w) => sum
+        .add(toDecimal(w.netAmount))
+        .add(toDecimal(w.fee))
+        .add(toDecimal(w.principalPenalty || 0)),
       toDecimal(0)
     );
 
@@ -640,11 +647,16 @@ export class WithdrawalService {
   }
 
   // Once a PRINCIPAL withdrawal is actually paid, shrink the investment by the
-  // gross principal consumed (amount + proportional deduction). Reaching zero
-  // closes the investment — ROI then accrues only on remaining capital.
+  // principal it consumed = net + fee + penalty. For rows created before the
+  // flat-10% model (amount = gross, penalty on top) this equals amount +
+  // penalty; under the current model (amount = cut, penalty inside it) it
+  // equals amount. Reaching zero closes the investment — ROI then accrues
+  // only on remaining capital.
   async consumePrincipalTx(tx, withdrawal) {
     if (withdrawal.kind !== 'PRINCIPAL' || !withdrawal.investmentId) return;
-    const gross = toDecimal(withdrawal.amount).add(toDecimal(withdrawal.principalPenalty || 0));
+    const gross = toDecimal(withdrawal.netAmount)
+      .add(toDecimal(withdrawal.fee))
+      .add(toDecimal(withdrawal.principalPenalty || 0));
     if (gross.lte(0)) return;
 
     const inv = await tx.investment.findUnique({

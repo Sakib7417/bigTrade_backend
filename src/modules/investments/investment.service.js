@@ -311,13 +311,14 @@ export class InvestmentService {
     return toDecimal(setting?.value ?? '10');
   }
 
-  // Principal withdrawal eligibility — age-based capital deduction per plan
-  // (10% <30d, 8% ≤60d, 6% ≤90d, 4% ≤120d, 2% ≤150d, 0% after)
+  // Principal withdrawal eligibility — flat 10% capital deduction before 150
+  // days (0% after). `eligible` is the principal available to cut; the
+  // deduction comes out of the requested amount, not on top of it.
   getPrincipalEligibility(investment) {
     const principal = toDecimal(investment.principal);
     const pct = toDecimal(capitalDeductionPercent(investment.startedAt));
     const penalty = principal.mul(pct).div(100);
-    const eligible = principal.sub(penalty);
+    const eligible = principal;
     const lockEndDate = new Date(new Date(investment.startedAt).getTime() + 150 * MS_DAY);
 
     return {
