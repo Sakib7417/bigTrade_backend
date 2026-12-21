@@ -722,7 +722,45 @@ export class DailyRoiService {
       }),
       prisma.dailyRoiRate.count(),
     ]);
-    return { rates, total, page, limit, totalPages: Math.ceil(total / limit) };
+
+    // Attach actual credited totals per rate date + per calendar month, so the
+    // history shows what each day/month really paid out — not just the rate.
+    const dates = rates.map((r) => r.roiDate);
+    const byDate = new Map();
+    const monthlyTotals = {};
+
+    if (dates.length) {
+      const earliest = new Date(Math.min(...dates.map((d) => d.getTime())));
+      const monthStart = new Date(Date.UTC(earliest.getUTCFullYear(), earliest.getUTCMonth(), 1));
+      const latest = new Date(Math.max(...dates.map((d) => d.getTime())));
+      const monthEnd = new Date(Date.UTC(latest.getUTCFullYear(), latest.getUTCMonth() + 1, 1));
+
+      const agg = await prisma.roiPayout.groupBy({
+        by: ['roiDate'],
+        where: { status: 'CREDITED', roiDate: { gte: monthStart, lt: monthEnd } },
+        _sum: { creditedAmount: true },
+        _count: { _all: true },
+      });
+
+      for (const a of agg) {
+        const key = a.roiDate.toISOString().slice(0, 10);
+        const paid = a._sum.creditedAmount ?? 0;
+        byDate.set(key, { paid, count: a._count._all });
+
+        const monthKey = key.slice(0, 7);
+        const m = (monthlyTotals[monthKey] ??= { paid: toDecimal(0), count: 0, days: 0 });
+        m.paid = m.paid.add(paid);
+        m.count += a._count._all;
+        m.days += 1;
+      }
+    }
+
+    const enriched = rates.map((r) => {
+      const day = byDate.get(r.roiDate.toISOString().slice(0, 10));
+      return { ...r, paidAmount: day?.paid ?? 0, paidCount: day?.count ?? 0 };
+    });
+
+    return { rates: enriched, monthlyTotals, total, page, limit, totalPages: Math.ceil(total / limit) };
   }
  
   async getPayouts(roiDate = null, page = 1, limit = 20, status = null, userId = null) {
