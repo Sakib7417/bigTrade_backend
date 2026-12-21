@@ -289,24 +289,24 @@ export class DailyRoiService {
       warnings.push('Weekend — this date normally carries no ROI payout');
     }
  
-    // Reject if projected cycle-end exceeds the 12% cap for an investment that
-    // is still under it — i.e. the chosen rate would overshoot. Investments
-    // whose cumulative already exceeds the cap (e.g. a principal withdrawal
-    // shrank the principal mid-cycle) can only be credited 0/CAPPED anyway —
-    // no rate fixes that, so they warn instead of blocking the publish.
+    // Overshoot checks are warnings, not blockers: credit-time clamping already
+    // guarantees no investment receives more than the 12% cycle cap, so a rate
+    // that would overshoot just makes those investments hit CAPPED earlier —
+    // it should never block the whole publish for everyone else.
     let alreadyCapped = 0;
+    let willOvershoot = 0;
     for (const item of proj.items) {
       const maxTarget = toDecimal(item.principal).mul(MONTHLY_MAX_PCT).div(100);
       if (item.cumulative.gte(maxTarget)) {
         alreadyCapped += 1;
-        continue;
+      } else if (item.projectedUncapped.gt(maxTarget)) {
+        willOvershoot += 1;
       }
-      if (item.projectedUncapped.gt(maxTarget)) {
-        errors.push(
-          `Investment ${item.investmentId.slice(0, 8)}… projected cycle ROI ${item.projectedUncapped
-            .toDecimalPlaces(2)} exceeds the 12% cap (${maxTarget.toDecimalPlaces(2)}) — lower the rate`
-        );
-      }
+    }
+    if (willOvershoot) {
+      warnings.push(
+        `${willOvershoot} investment(s) will exceed the 12% cycle cap at this rate — they'll be credited up to the cap, then marked CAPPED`
+      );
     }
     if (alreadyCapped) {
       warnings.push(
