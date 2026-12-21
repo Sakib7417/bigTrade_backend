@@ -146,9 +146,16 @@ export class DailyRoiService {
 
       // Projections count only remaining WORKING days — weekends carry no ROI
       const workdays = workdaysBetween(roiDate, cycle.cycleEnd);
+      const futureRaw = principal.mul(ratePercent).div(100).mul(Math.max(0, workdays - 1));
+      // Honest cycle-end estimate: per-day credits clamp at the 12% cap, so
+      // future payouts can never exceed the room left in remainingCap.
+      const futureRoom = remainingCap.sub(actual);
       const projected = cumulative.add(actual).add(
-        principal.mul(ratePercent).div(100).mul(Math.max(0, workdays - 1))
+        futureRaw.lte(futureRoom) ? futureRaw : futureRoom.gt(0) ? futureRoom : toDecimal(0)
       );
+      // Unclamped "if the cap didn't exist" figure — used only to flag rates
+      // that would overshoot the cap for investments still under it.
+      const projectedUncapped = cumulative.add(actual).add(futureRaw);
       const projMin = cumulative.add(
         principal.mul(limits.min).div(100).mul(workdays)
       );
@@ -172,6 +179,7 @@ export class DailyRoiService {
         remainingCap,
         dailyAmount: actual,
         projectedEnd: projected,
+        projectedUncapped,
       });
     }
 
@@ -281,15 +289,29 @@ export class DailyRoiService {
       warnings.push('Weekend — this date normally carries no ROI payout');
     }
  
-    // Reject if projected cycle-end exceeds the 12% cap for ANY investment
+    // Reject if projected cycle-end exceeds the 12% cap for an investment that
+    // is still under it — i.e. the chosen rate would overshoot. Investments
+    // whose cumulative already exceeds the cap (e.g. a principal withdrawal
+    // shrank the principal mid-cycle) can only be credited 0/CAPPED anyway —
+    // no rate fixes that, so they warn instead of blocking the publish.
+    let alreadyCapped = 0;
     for (const item of proj.items) {
       const maxTarget = toDecimal(item.principal).mul(MONTHLY_MAX_PCT).div(100);
-      if (item.projectedEnd.gt(maxTarget)) {
+      if (item.cumulative.gte(maxTarget)) {
+        alreadyCapped += 1;
+        continue;
+      }
+      if (item.projectedUncapped.gt(maxTarget)) {
         errors.push(
-          `Investment ${item.investmentId.slice(0, 8)}… projected cycle ROI ${item.projectedEnd
+          `Investment ${item.investmentId.slice(0, 8)}… projected cycle ROI ${item.projectedUncapped
             .toDecimalPlaces(2)} exceeds the 12% cap (${maxTarget.toDecimalPlaces(2)}) — lower the rate`
         );
       }
+    }
+    if (alreadyCapped) {
+      warnings.push(
+        `${alreadyCapped} investment(s) already exceeded the 12% cycle cap — they'll be credited 0 until the next cycle`
+      );
     }
  
     // Warn if the 10% target is mathematically unreachable at max allowed rate
